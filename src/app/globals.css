@@ -1,26 +1,63 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #0B1418;
+  --foreground: #E6EEF0;
+  --panel: #101D22;
+  --border: #23363D;
+  --text-muted: #8FA5AB;
+  --accent: #4FD1C5;
+  --accent-text: #7EE2D6;
+  --level-normal: #5BC48A;
+  --level-waspada: #E5B93C;
+  --level-siaga: #F08A3C;
+  --level-awas: #FF5A4D;
+  --font-admin-serif: "Instrument Serif", Georgia, serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@theme {
+  --color-background: #0B1418;
+  --color-foreground: #E6EEF0;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+  --font-serif: "Instrument Serif", Georgia, serif;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+
+/* Styling popup & kontrol Leaflet agar selaras tema gelap Karhutla Watch */
+.leaflet-container {
+  background: #0B1418 !important;
+  font-family: "DM Sans", system-ui, sans-serif !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #101D22 !important;
+  color: #E6EEF0 !important;
+  border: 1px solid #23363D;
+  box-shadow: none !important;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 10px !important;
+}
+
+.leaflet-popup-content a {
+  color: #7EE2D6 !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: #101D22 !important;
+  color: #E6EEF0 !important;
+  border-color: #23363D !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #17302F !important;
+  color: #7EE2D6 !important;
 }

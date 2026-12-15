@@ -7,19 +7,28 @@ export const SULSEL_BOUNDS = [
   [-1.5, 123.5],
 ];
 
+// Palet warna sesuai sistem desain Karhutla Watch
 export const SEVERITY_COLORS = {
-  Rendah: '#16a34a',
-  Sedang: '#d97706',
-  Tinggi: '#dc2626',
+  Rendah: '#5BC48A',
+  Sedang: '#E5B93C',
+  Tinggi: '#FF5A4D',
+};
+
+export const LEVEL_COLORS = {
+  Normal: '#5BC48A',
+  Waspada: '#E5B93C',
+  Siaga: '#F08A3C',
+  Awas: '#FF5A4D',
 };
 
 export const ALERT_LEVEL_STYLES = {
-  Siaga: 'bg-red-100 text-red-900 border-red-300',
-  Waspada: 'bg-amber-100 text-amber-900 border-amber-300',
-  Normal: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+  Awas: 'border-[#FF5A4D]/60 bg-[#FF5A4D]/10 text-[#FFD0CB]',
+  Siaga: 'border-[#F08A3C]/60 bg-[#F08A3C]/10 text-[#FCD4B4]',
+  Waspada: 'border-[#E5B93C]/60 bg-[#E5B93C]/10 text-[#F5E09B]',
+  Normal: 'border-[#5BC48A]/40 bg-[#5BC48A]/10 text-[#B8EBD0]',
 };
 
-export const LEVEL_RANK = { Normal: 0, Waspada: 1, Siaga: 2 };
+export const LEVEL_RANK = { Normal: 0, Waspada: 1, Siaga: 2, Awas: 3 };
 
 // Peta publik: koordinat dibulatkan 2 desimal (~1 km) sesuai dokumen acuan 6.4.
 export function roundCoord(value) {
@@ -61,13 +70,13 @@ export function computeRegionLevels(regions, alerts) {
     const entry = levels.get(alert.region_id);
     if (!entry) continue;
     entry.alerts.push(alert);
-    if (LEVEL_RANK[alert.level] > LEVEL_RANK[entry.level]) {
+    if ((LEVEL_RANK[alert.level] ?? 0) > (LEVEL_RANK[entry.level] ?? 0)) {
       entry.level = alert.level;
     }
   }
   return [...levels.values()].sort(
     (a, b) =>
-      LEVEL_RANK[b.level] - LEVEL_RANK[a.level] ||
+      (LEVEL_RANK[b.level] ?? 0) - (LEVEL_RANK[a.level] ?? 0) ||
       a.region.name.localeCompare(b.region.name)
   );
 }

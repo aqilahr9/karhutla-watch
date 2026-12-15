@@ -1,8 +1,7 @@
 'use client';
 
 // Peta monitoring INTERNAL (area petugas): hotspot + semua kejadian.
-// Data diambil dari endpoint administratif; server tetap memeriksa sesi (BR-14),
-// halaman ini hanya menampilkan pesan jika API menjawab 401.
+// Data diambil dari endpoint administratif; server tetap memeriksa sesi (BR-14).
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -11,8 +10,7 @@ import MapLegend from '@/components/map/MapLegend';
 import { fetchAllPages, fetchJson } from '@/lib/api-client';
 import { useFetch } from '@/lib/use-fetch';
 import { formatDateTime } from '@/lib/map-utils';
-
-const selectClass = 'rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm';
+import { CAP, Field, INPUT, Notice, PageHead, Panel } from '@/components/admin/ui';
 
 export default function AdminMapPage() {
   const [filters, setFilters] = useState({ region_id: '', layer: 'all', start_date: '', end_date: '' });
@@ -35,7 +33,6 @@ export default function AdminMapPage() {
 
     (async () => {
       try {
-        // Cek sesi lebih dulu agar pesan 401 jelas.
         const me = await fetchJson('/api/auth/me');
         if (!me.authenticated) {
           const err = new Error('Anda belum login sebagai petugas.');
@@ -65,63 +62,70 @@ export default function AdminMapPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 py-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Peta Monitoring Internal</h1>
-        <span className="rounded bg-zinc-800 px-2 py-1 text-xs font-semibold text-white">Khusus petugas</span>
+    <div className="min-h-screen bg-[#0B1418] text-[#E6EEF0]">
+      <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-6 sm:px-8 sm:py-7">
+        <PageHead kicker="Akses internal petugas" title="Peta Monitoring Internal">
+          <div className="flex items-center gap-3">
+            <span className="rounded-full border border-[#4FD1C5] bg-[#17302F] px-3 py-1 font-mono text-[11px] uppercase tracking-[0.08em] text-[#7EE2D6]">
+              Khusus petugas
+            </span>
+            <Link href="/admin/dashboard" className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#8FA5AB] hover:text-[#7EE2D6]">
+              ← Dashboard
+            </Link>
+          </div>
+        </PageHead>
+
+        <Panel>
+          <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filter peta" onSubmit={(e) => e.preventDefault()}>
+            <Field label="Wilayah">
+              <select className={INPUT} value={filters.region_id} onChange={(e) => update('region_id', e.target.value)}>
+                <option value="">Semua wilayah</option>
+                {kabKota.map((r) => (<option key={r.id} value={r.id}>{r.name}</option>))}
+              </select>
+            </Field>
+            <Field label="Jenis data">
+              <select className={INPUT} value={filters.layer} onChange={(e) => update('layer', e.target.value)}>
+                <option value="all">Hotspot dan kejadian</option>
+                <option value="hotspot">Hanya hotspot</option>
+                <option value="incident">Hanya kejadian</option>
+              </select>
+            </Field>
+            <Field label="Dari tanggal">
+              <input type="date" className={INPUT} value={filters.start_date} onChange={(e) => update('start_date', e.target.value)} />
+            </Field>
+            <Field label="Sampai tanggal">
+              <input type="date" className={INPUT} value={filters.end_date} onChange={(e) => update('end_date', e.target.value)} />
+            </Field>
+          </form>
+        </Panel>
+
+        {unauthorized && (
+          <Notice kind="error">
+            Sesi tidak valid. Silakan{' '}
+            <Link href="/admin/login" className="font-semibold text-[#7EE2D6] underline">login sebagai petugas</Link>.
+          </Notice>
+        )}
+        {state.error && !unauthorized && !loading && (
+          <Notice kind="error">{state.error.message}</Notice>
+        )}
+        {loading && <p className="text-sm text-[#8FA5AB]" role="status">Memuat data peta…</p>}
+
+        {state.key !== null && !state.error && (
+          <Panel title="Sebaran hotspot & kejadian">
+            <div className="overflow-hidden rounded-[8px] border border-[#23363D]">
+              <KarhutlaMap mode="admin" incidents={state.incidents} hotspots={state.hotspots} height="32rem" />
+            </div>
+            <div className="mt-3">
+              <MapLegend showHotspot />
+            </div>
+            <p className={`${CAP} mt-3 normal-case tracking-normal text-xs`}>
+              {state.hotspots.length} hotspot dan {state.incidents.length} kejadian ditampilkan
+              {' '}(maks. 500 per jenis). Hotspot adalah indikasi panas, bukan bukti pasti kebakaran.
+              Data diperbarui {formatDateTime(new Date())}.
+            </p>
+          </Panel>
+        )}
       </div>
-
-      <form className="grid gap-3 rounded-lg border border-zinc-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Filter peta">
-        <label className="text-xs font-medium">
-          Wilayah
-          <select className={`${selectClass} mt-1 block w-full`} value={filters.region_id} onChange={(e) => update('region_id', e.target.value)}>
-            <option value="">Semua wilayah</option>
-            {kabKota.map((r) => (<option key={r.id} value={r.id}>{r.name}</option>))}
-          </select>
-        </label>
-        <label className="text-xs font-medium">
-          Jenis data
-          <select className={`${selectClass} mt-1 block w-full`} value={filters.layer} onChange={(e) => update('layer', e.target.value)}>
-            <option value="all">Hotspot dan kejadian</option>
-            <option value="hotspot">Hanya hotspot</option>
-            <option value="incident">Hanya kejadian</option>
-          </select>
-        </label>
-        <label className="text-xs font-medium">
-          Dari tanggal
-          <input type="date" className={`${selectClass} mt-1 block w-full`} value={filters.start_date} onChange={(e) => update('start_date', e.target.value)} />
-        </label>
-        <label className="text-xs font-medium">
-          Sampai tanggal
-          <input type="date" className={`${selectClass} mt-1 block w-full`} value={filters.end_date} onChange={(e) => update('end_date', e.target.value)} />
-        </label>
-      </form>
-
-      {unauthorized && (
-        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">
-          Sesi tidak valid. Silakan{' '}
-          <Link href="/admin/login" className="font-semibold underline">login sebagai petugas</Link>.
-        </div>
-      )}
-      {state.error && !unauthorized && !loading && (
-        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900" role="alert">
-          {state.error.message}
-        </div>
-      )}
-      {loading && <p className="text-sm text-zinc-600" role="status">Memuat data peta…</p>}
-
-      {/* Peta tetap tampil (data sebelumnya) selama filter baru dimuat, agar tidak berkedip. */}
-      {state.key !== null && !state.error && (
-        <>
-          <KarhutlaMap mode="admin" incidents={state.incidents} hotspots={state.hotspots} height="32rem" />
-          <MapLegend showHotspot />
-          <p className="text-xs text-zinc-600">
-            {state.hotspots.length} hotspot dan {state.incidents.length} kejadian ditampilkan
-            {' '}(maks. 500 per jenis). Hotspot adalah indikasi panas, bukan bukti pasti kebakaran.
-            Data diperbarui {formatDateTime(new Date())}.
-          </p>
-        </>
-      )}
     </div>
   );
 }

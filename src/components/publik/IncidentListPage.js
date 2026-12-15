@@ -2,14 +2,12 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useFetch } from '@/lib/use-fetch';
+import { BTN, BTN_OUTLINE, CAP, Field, INPUT, Panel, SERIF } from '@/components/admin/ui';
 import IncidentCard from './IncidentCard';
 import { EmptyBox, ErrorBox, LoadingBox } from './Common';
 
 const PAGE_SIZE = 10;
 const FILTER_KEYS = ['region_id', 'status', 'severity', 'start_date', 'end_date'];
-
-const inputClass =
-  'w-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
 
 export default function IncidentListPage() {
   const router = useRouter();
@@ -50,98 +48,100 @@ export default function IncidentListPage() {
   const kabKota = (regions.data?.data ?? []).filter((r) => r.type !== 'provinsi');
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-bold">Daftar Kejadian Terpublikasi</h1>
+    <div className="space-y-6">
+      <div>
+        <div className={CAP}>Arsip publik</div>
+        <h1 className={`${SERIF} text-4xl leading-tight sm:text-5xl text-[#E6EEF0]`}>
+          Daftar Kejadian Terpublikasi
+        </h1>
+      </div>
 
       {/* key = query string agar form ikut ter-reset saat URL berubah */}
-      <form
-        key={query.toString()}
-        onSubmit={applyFilters}
-        className="grid gap-3 rounded-lg border border-zinc-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-5"
-        aria-label="Filter kejadian"
-      >
-        <label className="text-xs font-medium">
-          Wilayah
-          <select name="region_id" defaultValue={params.get('region_id') ?? ''} className={inputClass}>
-            <option value="">Semua</option>
-            {kabKota.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs font-medium">
-          Status
-          <select name="status" defaultValue={params.get('status') ?? ''} className={inputClass}>
-            <option value="">Semua</option>
-            <option>Diverifikasi</option>
-            <option>Dalam Penanganan</option>
-            <option>Selesai</option>
-          </select>
-        </label>
-        <label className="text-xs font-medium">
-          Tingkat keparahan
-          <select name="severity" defaultValue={params.get('severity') ?? ''} className={inputClass}>
-            <option value="">Semua</option>
-            <option>Rendah</option>
-            <option>Sedang</option>
-            <option>Tinggi</option>
-          </select>
-        </label>
-        <label className="text-xs font-medium">
-          Dari tanggal
-          <input type="date" name="start_date" defaultValue={params.get('start_date') ?? ''} className={inputClass} />
-        </label>
-        <label className="text-xs font-medium">
-          Sampai tanggal
-          <input type="date" name="end_date" defaultValue={params.get('end_date') ?? ''} className={inputClass} />
-        </label>
-        <div className="flex gap-2 sm:col-span-2 lg:col-span-5">
-          <button type="submit" className="rounded bg-red-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-red-800">
-            Terapkan
-          </button>
-          <button
-            type="button"
-            onClick={() => router.push('/publik/kejadian')}
-            className="rounded border border-zinc-300 bg-white px-4 py-1.5 text-sm hover:bg-zinc-100"
-          >
-            Reset
-          </button>
-        </div>
-      </form>
+      <Panel>
+        <form
+          key={query.toString()}
+          onSubmit={applyFilters}
+          className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5"
+          aria-label="Filter kejadian"
+        >
+          <Field label="Wilayah">
+            <select name="region_id" defaultValue={params.get('region_id') ?? ''} className={INPUT}>
+              <option value="">Semua</option>
+              {kabKota.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select name="status" defaultValue={params.get('status') ?? ''} className={INPUT}>
+              <option value="">Semua</option>
+              <option>Diverifikasi</option>
+              <option>Dalam Penanganan</option>
+              <option>Selesai</option>
+            </select>
+          </Field>
+          <Field label="Tingkat keparahan">
+            <select name="severity" defaultValue={params.get('severity') ?? ''} className={INPUT}>
+              <option value="">Semua</option>
+              <option>Rendah</option>
+              <option>Sedang</option>
+              <option>Tinggi</option>
+            </select>
+          </Field>
+          <Field label="Dari tanggal">
+            <input type="date" name="start_date" defaultValue={params.get('start_date') ?? ''} className={INPUT} />
+          </Field>
+          <Field label="Sampai tanggal">
+            <input type="date" name="end_date" defaultValue={params.get('end_date') ?? ''} className={INPUT} />
+          </Field>
+          <div className="flex flex-wrap gap-2.5 sm:col-span-2 lg:col-span-5">
+            <button type="submit" className={BTN}>
+              Terapkan
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push('/publik/kejadian')}
+              className={BTN_OUTLINE}
+            >
+              Reset
+            </button>
+          </div>
+        </form>
+      </Panel>
 
       {incidents.loading && <LoadingBox />}
       {incidents.error && <ErrorBox error={incidents.error} />}
 
       {incidents.data && (
         <>
-          <p className="text-sm text-zinc-600" aria-live="polite">{total} kejadian ditemukan.</p>
+          <p className={CAP} aria-live="polite">{total} kejadian ditemukan.</p>
           {incidents.data.data.length === 0 ? (
             <EmptyBox>Tidak ada kejadian terpublikasi yang sesuai filter.</EmptyBox>
           ) : (
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-4 sm:grid-cols-2">
               {incidents.data.data.map((incident) => (
                 <IncidentCard key={incident.id} incident={incident} />
               ))}
             </ul>
           )}
 
-          <nav className="flex items-center justify-between" aria-label="Halaman">
+          <nav className="flex items-center justify-between gap-3 pt-2" aria-label="Halaman">
             <button
               type="button"
               disabled={offset === 0}
               onClick={() => goTo(Math.max(0, offset - PAGE_SIZE))}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm disabled:opacity-40"
+              className={BTN_OUTLINE}
             >
               ← Sebelumnya
             </button>
-            <span className="text-xs text-zinc-600">
+            <span className={CAP}>
               Halaman {Math.floor(offset / PAGE_SIZE) + 1} dari {Math.max(1, Math.ceil(total / PAGE_SIZE))}
             </span>
             <button
               type="button"
               disabled={offset + PAGE_SIZE >= total}
               onClick={() => goTo(offset + PAGE_SIZE)}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm disabled:opacity-40"
+              className={BTN_OUTLINE}
             >
               Berikutnya →
             </button>
