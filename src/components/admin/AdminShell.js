@@ -1,8 +1,5 @@
 'use client';
 
-// Kerangka area petugas: memeriksa sesi lewat /api/auth/me, menampilkan navigasi,
-// dan mengarahkan ke halaman login bila belum masuk.
-
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -11,114 +8,153 @@ import { logout } from '@/lib/admin-api';
 import { BTN_OUTLINE, Loading, Notice, SERIF } from '@/components/admin/ui';
 
 const TABS = [
-  ['/admin/dashboard', 'Dashboard'],
-  ['/admin/hotspot', 'Hotspot'],
-  ['/admin/kejadian', 'Kejadian'],
-  ['/admin/peringatan', 'Peringatan'],
-  ['/admin/riwayat', 'Riwayat'],
-  ['/admin/statistik', 'Statistik'],
-  ['/admin/peta', 'Peta'],
+  { href: '/admin/dashboard', label: 'Dashboard' },
+  { href: '/admin/hotspot', label: 'Hotspot' },
+  { href: '/admin/kejadian', label: 'Kejadian' },
+  { href: '/admin/peringatan', label: 'Peringatan' },
+  { href: '/admin/riwayat', label: 'Riwayat' },
+  { href: '/admin/statistik', label: 'Statistik' },
 ];
 
-export default function AdminShell({ fontClass = '', children }) {
-  const pathname = usePathname();
+function getFormattedWitaTime() {
+  return `${new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Makassar',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(new Date())
+    .replace(':', '.')} WITA`;
+}
+
+export default function AdminShell({ children }) {
+  const pathname = usePathname() || '';
   const router = useRouter();
-  const [session, setSession] = useState({ status: 'loading', user: null, error: null });
-  const [jam, setJam] = useState('');
+
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [witaClock, setWitaClock] = useState('08.52 WITA');
 
   useEffect(() => {
-    let cancelled = false;
-    fetchJson('/api/auth/me')
-      .then((body) => {
-        if (cancelled) return;
-        if (body.authenticated) setSession({ status: 'ok', user: body.user, error: null });
-        else router.replace(`/admin/login?next=${encodeURIComponent(pathname)}`);
-      })
-      .catch((error) => {
-        if (!cancelled) setSession({ status: 'error', user: null, error });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [router, pathname]);
-
-  useEffect(() => {
-    const tick = () =>
-      setJam(
-        new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Makassar' })
-          .format(new Date())
-          .replace(':', '.')
-      );
-    tick();
-    const t = setInterval(tick, 30000);
-    return () => clearInterval(t);
+    setWitaClock(getFormattedWitaTime());
+    const interval = setInterval(() => {
+      setWitaClock(getFormattedWitaTime());
+    }, 30000);
+    return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setChecking(true);
+    setAuthError('');
+
+    fetchJson('/api/auth/me')
+      .then((res) => {
+        if (!active) return;
+        const currentUser = res?.user ?? res?.data?.user ?? res?.data ?? res;
+        if (currentUser && typeof currentUser === 'object') {
+          setUser(currentUser);
+        } else {
+          router.replace(
+            `/admin/login?next=${encodeURIComponent(pathname || '/admin/dashboard')}`
+          );
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.status === 401 || err?.status === 403) {
+          router.replace(
+            `/admin/login?next=${encodeURIComponent(pathname || '/admin/dashboard')}`
+          );
+          return;
+        }
+        setAuthError(err?.message || 'Gagal memverifikasi sesi petugas.');
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [pathname, router]);
 
   async function handleLogout() {
     try {
       await logout();
+    } catch {
+      // Tetap arahkan ke halaman login meskipun sesi sudah berakhir atau endpoint mengembalikan status gagal
     } finally {
       router.replace('/admin/login');
+      router.refresh();
     }
   }
 
   return (
-    <div className={`${fontClass} min-h-screen bg-[#0B1418] font-sans text-sm text-[#E6EEF0]`}>
+    <div className="min-h-screen bg-[#0B1418] text-[#E6EEF0]">
       <header className="sticky top-0 z-30 border-b border-[#23363D] bg-[#0B1418]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-8 lg:h-16 lg:py-0">
-          <Link href="/admin/dashboard" className={`${SERIF} flex items-center gap-2.5 text-2xl text-[#E6EEF0]`}>
-            <svg width="24" height="24" viewBox="0 0 28 28" fill="none" stroke="#4FD1C5" strokeWidth="1.5" aria-hidden="true">
-              <circle cx="14" cy="14" r="3" fill="#4FD1C5" stroke="none" />
-              <circle cx="14" cy="14" r="8" strokeOpacity=".7" />
-              <circle cx="14" cy="14" r="13" strokeOpacity=".35" />
-            </svg>
-            Karhutla Watch
-          </Link>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-6">
+            <Link
+              href="/admin/dashboard"
+              className={`${SERIF} text-2xl leading-none text-[#E6EEF0]`}
+            >
+              Karhutla Watch
+            </Link>
 
-          <nav aria-label="Navigasi petugas" className="order-3 flex w-full gap-1.5 overflow-x-auto lg:order-none lg:w-auto">
-            {TABS.map(([href, label]) => {
-              const on = pathname === href || pathname.startsWith(`${href}/`);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={on ? 'page' : undefined}
-                  className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] transition-colors ${
-                    on
-                      ? 'border border-[#23363D] bg-[#101D22] text-[#7EE2D6]'
-                      : 'border border-transparent text-[#8FA5AB] hover:text-[#E6EEF0]'
-                  }`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
+            <nav aria-label="Navigasi Panel Admin" className="flex flex-wrap items-center gap-1.5">
+              {TABS.map((tab) => {
+                const isActive =
+                  pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+                return (
+                  <Link
+                    key={tab.href}
+                    href={tab.href}
+                    className={`rounded-[6px] px-3 py-1.5 text-sm font-medium transition ${
+                      isActive
+                        ? 'bg-[#16262D] text-[#7EE2D6] ring-1 ring-[#4FD1C5]/40'
+                        : 'text-[#8FA5AB] hover:bg-[#101D22] hover:text-[#E6EEF0]'
+                    }`}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
 
-          <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.08em] text-[#8FA5AB]">
-            <span className="hidden items-center gap-2 rounded-full border border-[#23363D] bg-[#101D22] px-3 py-1.5 text-[#7EE2D6] sm:inline-flex">
-              <span className="inline-block h-2 w-2 rounded-full bg-[#4FD1C5]" />
-              LIVE {jam || '--.--'} WITA
-            </span>
-            {session.status === 'ok' && (
-              <>
-                <span className="hidden normal-case font-sans text-xs text-[#8FA5AB] md:inline">{session.user.name}</span>
-                <button className={`${BTN_OUTLINE} !h-9 !min-h-9 !px-3 text-xs`} onClick={handleLogout}>Keluar</button>
-              </>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 font-mono text-xs tracking-wider text-[#8FA5AB] uppercase">
+              <span className="inline-flex items-center gap-1.5 text-[#7EE2D6]">
+                <span className="h-2 w-2 rounded-full bg-[#4FD1C5]" />
+                LIVE
+              </span>
+              <span>{witaClock}</span>
+            </div>
+
+            {user?.email && (
+              <span className="hidden text-xs text-[#8FA5AB] xl:inline">
+                {user.email}
+              </span>
             )}
+
+            <button type="button" onClick={handleLogout} className={BTN_OUTLINE}>
+              Keluar
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:px-8 sm:py-7">
-        {session.status === 'loading' && <Loading>Memeriksa sesi…</Loading>}
-        {session.status === 'error' && <Notice kind="error">{session.error.message}</Notice>}
-        {session.status === 'ok' && children}
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {authError && (
+          <div className="mb-4">
+            <Notice kind="error">{authError}</Notice>
+          </div>
+        )}
+        {checking && <Loading />}
+        <div className={checking ? 'hidden' : 'block'}>{children}</div>
       </main>
-
-      <footer className="border-t border-[#23363D] px-4 py-5 text-center font-mono text-[11px] uppercase tracking-[0.08em] text-[#8FA5AB]">
-        KARHUTLA WATCH · Pusat Kendali Pemantauan & Pengendalian Karhutla Sulawesi Selatan
-      </footer>
     </div>
   );
 }
