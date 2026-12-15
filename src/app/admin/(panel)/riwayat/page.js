@@ -1,75 +1,69 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchAllPages } from '@/lib/api-client';
 import { downloadText, toCsv } from '@/lib/admin-api';
 import { formatDate } from '@/lib/map-utils';
-import { CAP, Loading, Panel, SERIF } from '@/components/admin/ui';
-
-const FALLBACK_HISTORY = [
-  { id: 1, date: '08 DES 2026', event: 'Banjir', location: 'Maros', level: 'AWAS', status: 'Dipublikasi' },
-  { id: 2, date: '08 DES 2026', event: 'Longsor', location: 'Tana Toraja', level: 'SIAGA', status: 'Terverifikasi' },
-  { id: 3, date: '07 DES 2026', event: 'Gempa M 4,8', location: 'Palu', level: 'WASPADA', status: 'Draf' },
-  { id: 4, date: '05 DES 2026', event: 'Angin kencang', location: 'Gowa', level: 'NORMAL', status: 'Selesai' },
-  { id: 5, date: '02 DES 2026', event: 'Banjir', location: 'Takalar', level: 'SIAGA', status: 'Selesai' },
-  { id: 6, date: '28 NOV 2026', event: 'Kebakaran', location: 'Gowa', level: 'WASPADA', status: 'Selesai' },
-  { id: 7, date: '21 NOV 2026', event: 'Gelombang', location: 'Takalar', level: 'WASPADA', status: 'Selesai' },
-];
+import { CAP, Loading, Notice, Panel, SERIF, StatusChip } from '@/components/admin/ui';
 
 const PAGE_SIZE = 7;
 
 function HistoryLevelBadge({ level }) {
-  const val = String(level || 'NORMAL').toUpperCase();
+  const val = String(level || 'Rendah').toUpperCase();
   const styles = {
+    TINGGI: 'border-[#F05252]/40 bg-[#F05252]/15 text-[#FF8A8A]',
     AWAS: 'border-[#F05252]/40 bg-[#F05252]/15 text-[#FF8A8A]',
-    SIAGA: 'border-[#F08A3C]/40 bg-[#F08A3C]/15 text-[#FFA96B]',
+    SEDANG: 'border-[#EAB308]/40 bg-[#EAB308]/15 text-[#FACC15]',
     WASPADA: 'border-[#EAB308]/40 bg-[#EAB308]/15 text-[#FACC15]',
+    RENDAH: 'border-[#4FD1C5]/35 bg-[#4FD1C5]/10 text-[#7EE2D6]',
     NORMAL: 'border-[#4FD1C5]/35 bg-[#4FD1C5]/10 text-[#7EE2D6]',
   };
 
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase ${
-        styles[val] || styles.NORMAL
+        styles[val] || styles.RENDAH
       }`}
     >
-      {val === 'WASPADA' && <span className="text-[10px]">■■</span>}
       {val}
     </span>
   );
 }
 
 export default function RiwayatPage() {
-  const [rows, setRows] = useState(FALLBACK_HISTORY);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState({ loading: true, rows: [], error: '' });
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     let active = true;
-    fetchAllPages('/api/incidents', { pageSize: 100, maxItems: 200 })
+
+    fetchAllPages('/api/incidents', { pageSize: 100, maxItems: 500 })
       .then((data) => {
-        if (!active || !Array.isArray(data) || data.length === 0) return;
-        const mapped = data.map((item, idx) => ({
-          id: item.id ?? idx + 1,
-          date: item.incident_date
-            ? formatDate(item.incident_date).toUpperCase()
-            : '08 DES 2026',
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        const mapped = list.map((item) => ({
+          id: item.id,
+          date: item.incident_date ? formatDate(item.incident_date).toUpperCase() : '-',
           event: item.title || item.disaster_type || 'Kejadian',
-          location: item.region_name || item.location_name || 'Sulawesi Selatan',
-          level: String(item.severity || 'NORMAL').toUpperCase(),
-          status: item.status || (item.is_published ? 'Dipublikasi' : 'Draf'),
+          location: item.region_name || item.location_name || '-',
+          level: item.severity || 'Rendah',
+          status: item.status || 'Dilaporkan',
+          isPublished: Boolean(item.is_published),
         }));
-        setRows(mapped);
+        setState({ loading: false, rows: mapped, error: '' });
       })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
+      .catch((err) => {
+        if (!active) return;
+        setState({ loading: false, rows: [], error: err?.message || 'Gagal memuat riwayat kejadian.' });
       });
 
     return () => {
       active = false;
     };
   }, []);
+
+  const { loading, rows, error } = state;
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const currentRows = useMemo(() => {
@@ -82,7 +76,7 @@ export default function RiwayatPage() {
       { key: 'date', label: 'TANGGAL' },
       { key: 'event', label: 'KEJADIAN' },
       { key: 'location', label: 'LOKASI' },
-      { key: 'level', label: 'LEVEL' },
+      { key: 'level', label: 'KEPARAHAN' },
       { key: 'status', label: 'STATUS' },
     ]);
     downloadText('riwayat-kejadian-karhutla-watch.csv', csv);
@@ -93,15 +87,29 @@ export default function RiwayatPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="border-b border-[#23363D] pb-4">
-        <div className={CAP}>ARSIP</div>
-        <h1 className={`${SERIF} mt-1 text-4xl leading-none text-[#E6EEF0]`}>
-          Riwayat kejadian
-        </h1>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#23363D] pb-4">
+        <div>
+          <div className={CAP}>ARSIP</div>
+          <h1 className={`${SERIF} mt-1 text-4xl leading-none text-[#E6EEF0]`}>
+            Riwayat kejadian
+          </h1>
+        </div>
+        <Link
+          href="/admin/kejadian"
+          className="rounded-[6px] bg-[#4FD1C5] px-4 py-2 text-sm font-medium text-[#0B1418] transition hover:bg-[#63DDD1]"
+        >
+          + Catat kejadian
+        </Link>
       </div>
+
+      {error && <Notice kind="error">{error}</Notice>}
 
       {loading ? (
         <Loading />
+      ) : !error && rows.length === 0 ? (
+        <Panel>
+          <p className="text-sm text-[#8FA5AB]">Belum ada data kejadian tercatat di database.</p>
+        </Panel>
       ) : (
         <Panel>
           <div className="overflow-x-auto">
@@ -110,8 +118,8 @@ export default function RiwayatPage() {
                 <tr className="border-b border-[#23363D] font-mono text-xs tracking-wider text-[#8FA5AB] uppercase">
                   <th className="py-3 pr-4">TANGGAL</th>
                   <th className="py-3 pr-4">KEJADIAN</th>
-                  <th className="py-3 pr-4">LOKASI</th>
-                  <th className="py-3 pr-4">LEVEL</th>
+                  <th className="py-3 pr-4">WILAYAH</th>
+                  <th className="py-3 pr-4">KEPARAHAN</th>
                   <th className="py-3">STATUS</th>
                 </tr>
               </thead>
@@ -119,12 +127,21 @@ export default function RiwayatPage() {
                 {currentRows.map((r) => (
                   <tr key={r.id} className="hover:bg-[#16262D]/50">
                     <td className="py-3.5 pr-4 font-mono text-xs text-[#8FA5AB]">{r.date}</td>
-                    <td className="py-3.5 pr-4 font-medium">{r.event}</td>
+                    <td className="py-3.5 pr-4 font-medium">
+                      <Link
+                        href={`/admin/kejadian/${r.id}`}
+                        className="text-[#E6EEF0] underline-offset-4 hover:text-[#7EE2D6] hover:underline"
+                      >
+                        {r.event}
+                      </Link>
+                    </td>
                     <td className="py-3.5 pr-4 text-[#E6EEF0]/90">{r.location}</td>
                     <td className="py-3.5 pr-4">
                       <HistoryLevelBadge level={r.level} />
                     </td>
-                    <td className="py-3.5 text-xs text-[#8FA5AB]">{r.status}</td>
+                    <td className="py-3.5 text-xs">
+                      <StatusChip status={r.status} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -140,7 +157,8 @@ export default function RiwayatPage() {
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="rounded-[6px] border border-[#23363D] bg-[#0B1418] px-3.5 py-1.5 text-xs font-medium text-[#E6EEF0] transition hover:border-[#4FD1C5] hover:text-[#7EE2D6]"
+                disabled={rows.length === 0}
+                className="rounded-[6px] border border-[#23363D] bg-[#0B1418] px-3.5 py-1.5 text-xs font-medium text-[#E6EEF0] transition hover:border-[#4FD1C5] hover:text-[#7EE2D6] disabled:opacity-40"
               >
                 Ekspor CSV
               </button>

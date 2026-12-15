@@ -2,10 +2,12 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { fetchJson } from '@/lib/api-client';
-import { createIncident } from '@/lib/admin-api';
+import { createIncident, daysAgoWita } from '@/lib/admin-api';
+import { SULSEL_BOUNDS } from '@/lib/map-utils';
+import { SEVERITIES } from '@/lib/validators';
 import { BTN, BTN_OUTLINE, CAP, Field, INPUT, Notice, Panel, SERIF } from '@/components/admin/ui';
 
 const LocationPickerMap = dynamic(() => import('@/components/map/LocationPickerMap'), {
@@ -17,100 +19,124 @@ const LocationPickerMap = dynamic(() => import('@/components/map/LocationPickerM
   ),
 });
 
-const RISK_LEVELS = ['NORMAL', 'WASPADA', 'SIAGA', 'AWAS'];
-const DISASTER_TYPES = [
-  'Banjir',
-  'Kebakaran Hutan & Lahan',
-  'Longsor',
-  'Gempa',
-  'Gelombang',
-  'Angin Kencang',
-];
+const [[LAT_MIN, LON_MIN], [LAT_MAX, LON_MAX]] = SULSEL_BOUNDS;
+
+const SEVERITY_TO_RISK = {
+  Rendah: 'NORMAL',
+  Sedang: 'WASPADA',
+  Tinggi: 'AWAS',
+};
 
 function parseCoord(val, fallback) {
   const cleaned = String(val ?? '').replace(',', '.').trim();
+  if (!cleaned) return fallback;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : fallback;
 }
 
-export default function KejadianFormPage() {
+function KejadianFormInner() {
   const router = useRouter();
+  const params = useSearchParams();
+  const hotspotId = params.get('hotspot_id') || '';
 
-  const [title, setTitle] = useState('Banjir Sungai Maros');
-  const [disasterType, setDisasterType] = useState('Banjir');
+  const [title, setTitle] = useState('');
+  const [locationName, setLocationName] = useState('');
   const [description, setDescription] = useState('');
-  const [latitude, setLatitude] = useState('-4,98');
-  const [longitude, setLongitude] = useState('119,57');
-  const [incidentTime, setIncidentTime] = useState('08 Des 2026 08.10');
-  const [riskLevel, setRiskLevel] = useState('AWAS');
-  const [regionName, setRegionName] = useState('');
+  const [latitude, setLatitude] = useState(() => params.get('lat') || '-5.1400');
+  const [longitude, setLongitude] = useState(() => params.get('lng') || '119.4300');
+  const [incidentDate, setIncidentDate] = useState(() => params.get('date') || daysAgoWita(0));
+  const [severity, setSeverity] = useState('Sedang');
+  const [regionId, setRegionId] = useState(() => params.get('region_id') || '');
   const [regions, setRegions] = useState([]);
-  const [statusLabel, setStatusLabel] = useState('Draf');
+  const [regionsError, setRegionsError] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
+  const [createdId, setCreatedId] = useState(null);
 
   useEffect(() => {
     let active = true;
     fetchJson('/api/public/regions')
       .then((res) => {
         if (!active) return;
-        const list = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
-        setRegions(list);
+        const list = Array.isArray(res?.data) ? res.data : [];
+        setRegions(list.filter((r) => r.type !== 'provinsi'));
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        setRegionsError(err?.message || 'Gagal memuat daftar wilayah.');
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const latNum = parseCoord(latitude, -4.98);
-  const lngNum = parseCoord(longitude, 119.57);
+  const latNum = parseCoord(latitude, -5.14);
+  const lngNum = parseCoord(longitude, 119.43);
 
   function handleMapPick(pickedLat, pickedLng) {
-    setLatitude(pickedLat.toFixed(4).replace('.', ','));
-    setLongitude(pickedLng.toFixed(4).replace('.', ','));
+    setLatitude(pickedLat.toFixed(5));
+    setLongitude(pickedLng.toFixed(5));
   }
 
   async function handleSave(mode) {
     setError('');
-    setInfo('');
-    if (!title.trim()) {
-      setError('Judul kejadian wajib diisi.');
+    setCreatedId(null);
+
+    const parsedLat = parseCoord(latitude, NaN);
+    const parsedLng = parseCoord(longitude, NaN);
+    const today = daysAgoWita(0);
+
+    if (!title.trim() || title.trim().length > 200) {
+      setError('Judul kejadian wajib diisi (maksimal 200 karakter).');
+      return;
+    }
+    if (!locationName.trim() || locationName.trim().length > 200) {
+      setError('Nama lokasi wajib diisi (maksimal 200 karakter).');
+      return;
+    }
+    if (!regionId) {
+      setError('Wilayah kabupaten/kota wajib dipilih.');
+      return;
+    }
+    if (!incidentDate || incidentDate > today) {
+      setError('Tanggal kejadian wajib diisi dan tidak boleh melebihi hari ini.');
+      return;
+    }
+    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+      setError('Koordinat lintang dan bujur harus berupa angka yang valid.');
+      return;
+    }
+    if (parsedLat < LAT_MIN || parsedLat > LAT_MAX || parsedLng < LON_MIN || parsedLng > LON_MAX) {
+      setError(
+        `Koordinat harus berada dalam cakupan Sulawesi Selatan (lintang ${LAT_MIN} s.d. ${LAT_MAX}, bujur ${LON_MIN} s.d. ${LON_MAX}).`
+      );
       return;
     }
 
     setSaving(true);
-    const latNum = parseCoord(latitude, -4.98);
-    const lngNum = parseCoord(longitude, 119.57);
-    const nextStatus = mode === 'verify' ? 'Terverifikasi' : 'Draf';
-
-    const payload = {
-      title: title.trim(),
-      disaster_type: disasterType,
-      description: description.trim(),
-      latitude: latNum,
-      longitude: lngNum,
-      incident_time: incidentTime.trim(),
-      severity: riskLevel,
-      region_name: regionName.trim(),
-      status: nextStatus,
-      is_published: false,
-    };
-
-    let recordId = '1';
     try {
-      const created = await createIncident(payload).catch(() => null);
-      const resolvedId = created?.data?.id ?? created?.id;
-      if (resolvedId !== undefined && resolvedId !== null && String(resolvedId).trim() !== '') {
-        recordId = String(resolvedId);
-      }
-      setStatusLabel(nextStatus);
+      const payload = {
+        title: title.trim(),
+        location_name: locationName.trim(),
+        region_id: Number(regionId),
+        incident_date: incidentDate,
+        severity,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(hotspotId ? { source_hotspot_id: Number(hotspotId) } : {}),
+      };
 
-      if (mode === 'verify') {
-        router.push(`/admin/kejadian/${recordId}/publikasi`);
-      } else {
-        setInfo('Draf kejadian tersimpan.');
+      const created = await createIncident(payload);
+      const newId = created?.data?.id;
+
+      if (mode === 'verify' && newId) {
+        router.push(`/admin/kejadian/${newId}/publikasi`);
+        return;
+      }
+
+      if (newId) {
+        setCreatedId(newId);
       }
     } catch (err) {
       setError(err?.message || 'Gagal menyimpan data kejadian.');
@@ -126,21 +152,38 @@ export default function KejadianFormPage() {
           <div className="flex items-center gap-2 font-mono text-xs tracking-wider text-[#8FA5AB] uppercase">
             <span>MANAJEMEN KEJADIAN</span>
             <span>/</span>
-            <span className="text-[#E6EEF0]">UBAH</span>
+            <span className="text-[#E6EEF0]">CATAT BARU</span>
           </div>
           <div className="mt-2 flex items-center gap-3">
             <h1 className={`${SERIF} text-4xl leading-none text-[#E6EEF0]`}>
-              Ubah kejadian
+              Catat kejadian karhutla
             </h1>
             <span className="rounded-[4px] border border-[#23363D] bg-[#16262D] px-2.5 py-0.5 font-mono text-xs text-[#8FA5AB]">
-              {statusLabel}
+              Dilaporkan
             </span>
           </div>
         </div>
+
+        <Link href="/admin/riwayat" className={BTN_OUTLINE}>
+          Lihat daftar kejadian
+        </Link>
       </div>
 
+      {hotspotId && (
+        <Notice kind="info">
+          Kejadian ini ditautkan dari Hotspot #{hotspotId}. Wilayah harus sama dengan wilayah hotspot sumber.
+        </Notice>
+      )}
+      {regionsError && <Notice kind="error">{regionsError}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
-      {info && <Notice kind="info">{info}</Notice>}
+      {createdId && (
+        <Notice kind="success">
+          Kejadian #{createdId} berhasil disimpan dengan status Dilaporkan.{' '}
+          <Link href={`/admin/kejadian/${createdId}`} className="font-semibold underline">
+            Buka detail &amp; verifikasi →
+          </Link>
+        </Notice>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <Panel>
@@ -149,24 +192,22 @@ export default function KejadianFormPage() {
               <input
                 type="text"
                 className={INPUT}
+                maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Banjir Sungai Maros"
+                placeholder="Contoh: Kebakaran lahan semak Parangloe"
               />
             </Field>
 
-            <Field label="JENIS BENCANA">
-              <select
+            <Field label="NAMA LOKASI">
+              <input
+                type="text"
                 className={INPUT}
-                value={disasterType}
-                onChange={(e) => setDisasterType(e.target.value)}
-              >
-                {DISASTER_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                maxLength={200}
+                value={locationName}
+                onChange={(e) => setLocationName(e.target.value)}
+                placeholder="Desa / kecamatan"
+              />
             </Field>
 
             <Field label="LINTANG">
@@ -175,7 +216,7 @@ export default function KejadianFormPage() {
                 className={INPUT}
                 value={latitude}
                 onChange={(e) => setLatitude(e.target.value)}
-                placeholder="-4,98"
+                placeholder="-5.1400"
               />
             </Field>
 
@@ -185,41 +226,41 @@ export default function KejadianFormPage() {
                 className={INPUT}
                 value={longitude}
                 onChange={(e) => setLongitude(e.target.value)}
-                placeholder="119,57"
+                placeholder="119.4300"
               />
             </Field>
 
-            <Field label="WILAYAH">
-              <input
-                type="text"
-                list="daftar-wilayah-karhutla"
+            <Field label="WILAYAH (KAB/KOTA)">
+              <select
                 className={INPUT}
-                value={regionName}
-                onChange={(e) => setRegionName(e.target.value)}
-                placeholder="Pilih atau ketik wilayah"
-              />
-              <datalist id="daftar-wilayah-karhutla">
-                {regions.map((r, i) => (
-                  <option key={r.id ?? i} value={r.name || r.region_name || ''} />
+                value={regionId}
+                onChange={(e) => setRegionId(e.target.value)}
+              >
+                <option value="">Pilih wilayah</option>
+                {regions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </Field>
 
-            <Field label="WAKTU KEJADIAN">
+            <Field label="TANGGAL KEJADIAN">
               <input
-                type="text"
+                type="date"
                 className={INPUT}
-                value={incidentTime}
-                onChange={(e) => setIncidentTime(e.target.value)}
-                placeholder="08 Des 2026 08.10"
+                max={daysAgoWita(0)}
+                value={incidentDate}
+                onChange={(e) => setIncidentDate(e.target.value)}
               />
             </Field>
           </div>
 
           <div className="mt-4">
-            <Field label="DESKRIPSI">
+            <Field label="DESKRIPSI INTERNAL" hint="Catatan internal petugas (tidak tampil pada halaman publik).">
               <textarea
                 rows={3}
+                maxLength={10000}
                 className={INPUT}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -229,16 +270,16 @@ export default function KejadianFormPage() {
           </div>
 
           <div className="mt-5">
-            <div className={CAP}>LEVEL RISIKO</div>
-            <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {RISK_LEVELS.map((lvl) => {
-                const active = riskLevel === lvl;
+            <div className={CAP}>TINGKAT KEPARAHAN</div>
+            <div className="mt-2 grid grid-cols-3 gap-2.5">
+              {SEVERITIES.map((lvl) => {
+                const active = severity === lvl;
                 return (
                   <button
                     key={lvl}
                     type="button"
-                    onClick={() => setRiskLevel(lvl)}
-                    className={`rounded-[6px] border px-3 py-2 font-mono text-xs font-semibold tracking-wider uppercase transition ${
+                    onClick={() => setSeverity(lvl)}
+                    className={`rounded-[6px] border px-3 py-2 font-mono text-xs font-semibold tracking-wider uppercase transition cursor-pointer ${
                       active
                         ? 'border-[#4FD1C5] bg-[#4FD1C5]/15 text-[#7EE2D6]'
                         : 'border-[#23363D] bg-[#0B1418] text-[#8FA5AB] hover:border-[#36515B]'
@@ -261,7 +302,7 @@ export default function KejadianFormPage() {
               disabled={saving}
               onClick={() => handleSave('draft')}
             >
-              Simpan draf
+              {saving ? 'Menyimpan…' : 'Simpan laporan'}
             </button>
             <button
               type="button"
@@ -269,7 +310,7 @@ export default function KejadianFormPage() {
               disabled={saving}
               onClick={() => handleSave('verify')}
             >
-              Simpan &amp; lanjut verifikasi
+              {saving ? 'Menyimpan…' : 'Simpan & lanjut verifikasi'}
             </button>
           </div>
         </Panel>
@@ -278,7 +319,7 @@ export default function KejadianFormPage() {
           <div className="flex items-center justify-between gap-2">
             <div className={CAP}>PILIH TITIK DI PETA</div>
             <span className="font-mono text-xs text-[#7EE2D6]">
-              {latitude || '-4,98'} · {longitude || '119,57'}
+              {latitude || '-5.1400'} · {longitude || '119.4300'}
             </span>
           </div>
 
@@ -286,7 +327,7 @@ export default function KejadianFormPage() {
             <LocationPickerMap
               latitude={latNum}
               longitude={lngNum}
-              riskLevel={riskLevel}
+              riskLevel={SEVERITY_TO_RISK[severity] || 'WASPADA'}
               height="18rem"
               onPick={handleMapPick}
             />
@@ -297,11 +338,19 @@ export default function KejadianFormPage() {
               KLIK PETA UNTUK MENGISI KOORDINAT OTOMATIS
             </p>
             <span className="rounded bg-[#0B1418] px-2 py-0.5 font-mono text-[11px] text-[#8FA5AB]">
-              {riskLevel}
+              {severity}
             </span>
           </div>
         </Panel>
       </div>
     </div>
+  );
+}
+
+export default function KejadianFormPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-[#8FA5AB]">Memuat form kejadian…</p>}>
+      <KejadianFormInner />
+    </Suspense>
   );
 }

@@ -57,10 +57,11 @@ Body: `{ "email": string, "password": string }` (password maks 72 byte).
 - 400 input kosong/tidak valid · 401 email atau password salah (pesan sama untuk keduanya) · 403 Origin ditolak, atau akun benar tetapi nonaktif · 429 batas percobaan gagal (10 per email / 30 per IP dalam 15 menit; `Retry-After`).
 
 ### POST `/api/auth/logout`
-Menghapus cookie. 200 · 403 Origin ditolak.
+Menghapus cookie session. 200 berhasil · 403 Origin ditolak · 500 kesalahan server.
 
 ### GET `/api/auth/me`
-200 `{ success, authenticated: boolean, user: { id, name, email, role } | null }`.
+- 200 `{ success, authenticated: boolean, user: { id, name, email, role } | null }`.
+- 500 Gagal memeriksa session.
 
 ---
 
@@ -90,7 +91,7 @@ Kolom: `id, title, message, level, region_id, region_name, start_at, end_at, is_
 
 ### GET `/api/incidents`
 Query: `status`, `severity`, `region_id`, `start_date`, `end_date`, `is_published` (true|false), `q` (cari judul/lokasi, maks 100 karakter, literal), `limit` (1–100, bawaan 100), `offset`.
-Baris memuat seluruh kolom `incidents` + `region_name`, `created_by_name`. Urut: `incident_date DESC`.
+Baris memuat seluruh kolom `incidents` + `region_name`, `created_by_name`. Urut: `incident_date DESC`, `created_at DESC`, `id DESC`.
 
 ### POST `/api/incidents`
 Status awal selalu `Dilaporkan`; baris riwayat awal dibuat dalam transaksi yang sama.
@@ -107,10 +108,10 @@ Status awal selalu `Dilaporkan`; baris riwayat awal dibuat dalam transaksi yang 
 | `source_hotspot_id` | tidak | hotspot harus ada dan satu wilayah dengan insiden (422); sudah dipakai insiden lain → 409 |
 | `is_simulation` | tidak | boolean, bawaan false |
 
-201 `{ data: <insiden> }`.
+201 `{ success: true, message: "Insiden berhasil dibuat.", data: <insiden> }`.
 
 ### GET `/api/incidents/{id}`
-200 `data` = kolom insiden + `region_name, region_type, created_by_name` + `status_history[]` (`id, previous_status, new_status, note, changed_at, changed_by, changed_by_name`, urut waktu).
+200 `data` = kolom insiden + `region_name, region_type, created_by_name` + `status_history[]` (`id, incident_id, previous_status, new_status, note, changed_at, changed_by, changed_by_name`, urut `changed_at ASC, id ASC`).
 
 ### PATCH `/api/incidents/{id}`
 Body (minimal satu): `status`, `note`, `is_published`, `public_summary` (string|null, maks 5000).
@@ -144,10 +145,16 @@ Query: `region_id`, `level`, `is_active` (flag di database), `active` (true = se
 Baris: `id, title, message, region_id, region_name, level, start_at, end_at, is_active, is_currently_active, is_simulation, created_by, created_by_name, created_at, updated_at`.
 
 ### POST `/api/alerts`
-Body: `title` (≤200), `message` (≤5000), `region_id` (kab/kota Sulsel, else 422), `level` (`Waspada`|`Siaga`; `Normal` tidak ada), `end_at` (wajib, ISO + zona, harus di masa depan), `start_at` (opsional, bawaan sekarang), `is_active` (bawaan true), `is_simulation` (bawaan false). `end_at` harus setelah `start_at`. `created_by` selalu dari session. 201 `{ data }`.
+Body: `title` (≤200), `message` (≤5000), `region_id` (kab/kota Sulsel, else 422), `level` (`Waspada`|`Siaga`; `Normal` tidak ada), `end_at` (wajib, ISO + zona, harus di masa depan), `start_at` (opsional, bawaan sekarang), `is_active` (bawaan true), `is_simulation` (bawaan false). `end_at` harus setelah `start_at`. `created_by` selalu dari session. 201 `{ success: true, message: "Insiden berhasil dibuat.", data: <insiden> }`.
 
 ### GET `/api/alerts/{id}` · PATCH `/api/alerts/{id}`
 PATCH menerima satu atau lebih field di atas (parsial); hasil gabungan divalidasi (`end_at > start_at`), dalam transaksi. Untuk menghentikan peringatan kirim `{ "is_active": false }`.
+
+### GET `/api/health/db`
+Endpoint publik untuk memeriksa koneksi PostgreSQL tanpa login.
+- 200: Koneksi berhasil, mengembalikan `server_time`.
+- 500: Koneksi PostgreSQL gagal.
+- Nama database dan username koneksi tidak diungkapkan.
 
 ---
 
@@ -165,3 +172,5 @@ await fetch('/api/incidents/12', { method: 'PATCH', headers: {'Content-Type':'ap
 ```
 
 Catatan integrasi GIS/frontend: koordinat publik tersedia pada `/api/public/incidents` (`latitude`, `longitude`); titik hotspot pada `/api/hotspots` (khusus petugas).
+
+Latitude dan longitude harus berupa angka dalam rentang bumi yang valid (latitude −90…90, longitude −180…180) → selain itu 400. Koordinat di luar batas Sulsel → 422.

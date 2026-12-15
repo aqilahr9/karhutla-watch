@@ -31,31 +31,33 @@ export default function AdminShell({ children }) {
   const pathname = usePathname() || '';
   const router = useRouter();
 
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
-  const [authError, setAuthError] = useState('');
+  const [authState, setAuthState] = useState({ checkedPath: null, user: null, error: '' });
   const [witaClock, setWitaClock] = useState('08.52 WITA');
 
   useEffect(() => {
-    setWitaClock(getFormattedWitaTime());
+    const initTimer = setTimeout(() => {
+      setWitaClock(getFormattedWitaTime());
+    }, 0);
     const interval = setInterval(() => {
       setWitaClock(getFormattedWitaTime());
     }, 30000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
     let active = true;
-    setChecking(true);
-    setAuthError('');
 
     fetchJson('/api/auth/me')
       .then((res) => {
         if (!active) return;
-        const currentUser = res?.user ?? res?.data?.user ?? res?.data ?? res;
+        const currentUser = res?.authenticated && res?.user ? res.user : null;
         if (currentUser && typeof currentUser === 'object') {
-          setUser(currentUser);
+          setAuthState({ checkedPath: pathname, user: currentUser, error: '' });
         } else {
+          setAuthState({ checkedPath: pathname, user: null, error: '' });
           router.replace(
             `/admin/login?next=${encodeURIComponent(pathname || '/admin/dashboard')}`
           );
@@ -64,21 +66,27 @@ export default function AdminShell({ children }) {
       .catch((err) => {
         if (!active) return;
         if (err?.status === 401 || err?.status === 403) {
+          setAuthState({ checkedPath: pathname, user: null, error: '' });
           router.replace(
             `/admin/login?next=${encodeURIComponent(pathname || '/admin/dashboard')}`
           );
           return;
         }
-        setAuthError(err?.message || 'Gagal memverifikasi sesi petugas.');
-      })
-      .finally(() => {
-        if (active) setChecking(false);
+        setAuthState({
+          checkedPath: pathname,
+          user: null,
+          error: err?.message || 'Gagal memverifikasi sesi petugas.',
+        });
       });
 
     return () => {
       active = false;
     };
   }, [pathname, router]);
+
+  const checking = authState.checkedPath !== pathname;
+  const user = authState.user;
+  const authError = authState.error;
 
   async function handleLogout() {
     try {
